@@ -118,8 +118,48 @@ class _BookingScreenState extends State<BookingScreen> {
     );
   }
 
-  int get _estimatedPrice =>
-      _selectedSlotIndices.length * widget.option.pricePerHour;
+  bool _isSlotInPast(TimeSlotOption slot) {
+    final selectedDate = _dates[_selectedDateIndex];
+    final now = DateTime.now();
+    final isToday = selectedDate.year == now.year &&
+        selectedDate.month == now.month &&
+        selectedDate.day == now.day;
+    if (!isToday) return false;
+    final nowMinutes = now.hour * 60 + now.minute;
+    return slot.startMinutes <= nowMinutes;
+  }
+
+  int? _parseHhMmToMinutes(String? hhmm) {
+    if (hhmm == null || !hhmm.contains(':')) return null;
+    final parts = hhmm.split(':');
+    if (parts.length < 2) return null;
+    final h = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    if (h == null || m == null) return null;
+    return h * 60 + m;
+  }
+
+  int get _estimatedPrice {
+    final peakStart = _parseHhMmToMinutes(widget.option.peakStartTime);
+    final peakEnd = _parseHhMmToMinutes(widget.option.peakEndTime);
+    final peakPrice = widget.option.peakHourPrice;
+    final normalPrice = widget.option.pricePerHour;
+
+    int total = 0;
+    for (final index in _selectedSlotIndices) {
+      final slot = TimeSlotOption.standardSlots[index];
+      for (int m = slot.startMinutes; m < slot.endMinutes; m += 30) {
+        final isPeak = peakStart != null &&
+            peakEnd != null &&
+            peakPrice != null &&
+            m >= peakStart &&
+            m < peakEnd;
+        final hourPrice = isPeak ? peakPrice : normalPrice;
+        total += (hourPrice / 2).round();
+      }
+    }
+    return total;
+  }
 
   List<(String, String)> _buildContiguousRanges() {
     final sorted = _selectedSlotIndices.toList()..sort();
@@ -515,7 +555,7 @@ class _BookingScreenState extends State<BookingScreen> {
                 _LegendDot(
                     color: Color(0xFFE2E8F0),
                     border: Color(0xFFCBD5E1),
-                    label: 'Đã đặt'),
+                    label: 'Đã đặt / Quá giờ'),
               ],
             ),
             const SizedBox(height: 12),
@@ -540,13 +580,15 @@ class _BookingScreenState extends State<BookingScreen> {
                 itemBuilder: (context, index) {
                   final slot = TimeSlotOption.standardSlots[index];
                   final booked = _isSlotBooked(slot);
+                  final isPast = _isSlotInPast(slot);
+                  final unavailable = booked || isPast;
                   final isSelected = _selectedSlotIndices.contains(index);
 
                   Color bg = AppColors.surface;
                   Color border = AppColors.border;
                   Color textColor = AppColors.secondary;
 
-                  if (booked) {
+                  if (unavailable) {
                     bg = const Color(0xFFE2E8F0);
                     border = const Color(0xFFCBD5E1);
                     textColor = AppColors.textMuted;
@@ -557,7 +599,7 @@ class _BookingScreenState extends State<BookingScreen> {
                   }
 
                   return GestureDetector(
-                    onTap: booked
+                    onTap: unavailable
                         ? null
                         : () {
                             setState(() {
@@ -584,7 +626,7 @@ class _BookingScreenState extends State<BookingScreen> {
                           fontWeight: FontWeight.w700,
                           color: textColor,
                           decoration:
-                              booked ? TextDecoration.lineThrough : null,
+                              unavailable ? TextDecoration.lineThrough : null,
                         ),
                       ),
                     ),

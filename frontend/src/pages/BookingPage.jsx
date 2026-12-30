@@ -655,7 +655,7 @@ export default function BookingPage() {
             <div style={{ background: 'rgba(52, 211, 153, 0.1)', padding: '1rem', borderRadius: 'var(--radius-md)', display: 'flex', gap: '0.5rem', alignItems: 'flex-start', marginBottom: '1.5rem' }}>
               <Info size={18} color="var(--color-primary)" style={{ flexShrink: 0, marginTop: '2px' }} />
               <p style={{ fontSize: '0.85rem', color: 'var(--color-primary-dark)', margin: 0 }}>
-                Kiểm tra kỹ thông tin sân, giờ giấc trước khi thanh toán. Có thể hủy miễn phí trước 2 tiếng.
+                Kiểm tra kỹ thông tin sân, giờ giấc trước khi thanh toán. Có thể hủy miễn phí trước 24 tiếng.
               </p>
             </div>
 

@@ -151,7 +151,7 @@ export default function BookingHistoryPage() {
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--color-text-muted)' }}>Phương thức thanh toán:</span>
-                <span style={{ fontWeight: '500' }}>{selectedBooking.paymentMethod === 'Momo' ? 'Ví MoMo (Quét QR)' : 'Thanh toán tại sân'}</span>
+                <span style={{ fontWeight: '500' }}>{(selectedBooking.paymentMethod || '').toLowerCase() === 'momo' ? 'Ví MoMo (Quét QR)' : 'Thanh toán tại sân'}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--color-text-muted)' }}>Thời gian đặt (CreatedAt):</span>
