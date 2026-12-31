@@ -3,6 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiConfig {
   static const String _serverUrlKey = 'sportbook_server_url';
+  static const String googleClientId =
+      '998118870449-qqvtdl49amprobt1c9n4287csjfq5svs.apps.googleusercontent.com';
   static String? _customServerOrigin;
 
   static String get defaultServerOrigin {

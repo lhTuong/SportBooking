@@ -147,6 +147,20 @@ public class AuthService {
         return new ApiResponse<>(false, "Invalid verification code", null);
     }
 
+    public ApiResponse<Void> disable2FA(String userId, String code) {
+        User user = userRepository.findById(userId).orElseThrow();
+        if (!user.isTwoFactorEnabled()) {
+            return new ApiResponse<>(false, "2FA is not currently enabled", null);
+        }
+        if (verifyCode(user.getTwoFactorSecret(), code)) {
+            user.setTwoFactorEnabled(false);
+            user.setTwoFactorSecret(null);
+            userRepository.save(user);
+            return new ApiResponse<>(true, "2FA disabled successfully", null);
+        }
+        return new ApiResponse<>(false, "Invalid verification code", null);
+    }
+
     public void forgotPassword(String email) {
         User user = userRepository.findByEmail(email).orElse(null);
         if (user != null) {
@@ -178,7 +192,7 @@ public class AuthService {
     @org.springframework.beans.factory.annotation.Value("${app.google.client-id}")
     private String googleClientId;
 
-    public AuthResponse googleLogin(GoogleLoginRequest request) {
+    public Object googleLogin(GoogleLoginRequest request) {
         try {
             com.google.api.client.http.HttpTransport transport = new com.google.api.client.http.javanet.NetHttpTransport();
             com.google.api.client.json.JsonFactory jsonFactory = new com.google.api.client.json.gson.GsonFactory();
@@ -205,6 +219,10 @@ public class AuthService {
                         .build();
                     return userRepository.save(newUser);
                 });
+
+                if (user.isTwoFactorEnabled()) {
+                    return new TwoFAResponse(true, user.getEmail());
+                }
 
                 CustomUserDetails userDetails = CustomUserDetails.build(user);
                 String token = jwtTokenProvider.generateToken(userDetails);

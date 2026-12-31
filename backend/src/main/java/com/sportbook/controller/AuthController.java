@@ -55,6 +55,12 @@ public class AuthController {
         return ResponseEntity.ok(authService.verify2FASetup(getUserId(), model.getCode()));
     }
 
+    @PostMapping("/disable-2fa")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<?> disable2FA(@RequestBody @Valid Verify2FARequest model) {
+        return ResponseEntity.ok(authService.disable2FA(getUserId(), model.getCode()));
+    }
+
     @PostMapping("/forgot-password")
     public ResponseEntity<?> forgotPassword(@RequestBody @Valid ForgotPasswordRequest model) {
         authService.forgotPassword(model.getEmail());

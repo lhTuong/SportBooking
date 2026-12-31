@@ -46,6 +46,7 @@ export default function ProfilePage() {
           avatar: data.avatar || "https://via.placeholder.com/150",
           hasPassword: data.hasPassword !== false
         });
+        setIs2faEnabled(Boolean(data.twoFactorEnabled));
       } catch (err) {
         console.error("Lỗi lấy thông tin:", err);
       }

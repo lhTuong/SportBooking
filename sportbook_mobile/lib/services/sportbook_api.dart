@@ -100,6 +100,83 @@ class SportBookApi {
     );
   }
 
+  Future<LoginResult> googleLogin({
+    required String tokenId,
+    String? email,
+    String? name,
+    String? picture,
+  }) async {
+    final data = await client.post(
+      '/Auth/google-login',
+      body: {
+        'TokenId': tokenId,
+        if (email != null && email.isNotEmpty) 'email': email,
+        if (name != null && name.isNotEmpty) 'name': name,
+        if (picture != null && picture.isNotEmpty) 'picture': picture,
+      },
+      retryAuth: false,
+    );
+    if (data is Map<String, dynamic>) {
+      if (data['requires2FA'] == true) {
+        return LoginResult(
+          requires2FA: true,
+          email: (data['email'] ?? email ?? '').toString(),
+        );
+      }
+      final token = data['token']?.toString();
+      if (token != null && token.isNotEmpty) {
+        await client.saveSession(
+          token: token,
+          refreshToken: data['refreshToken']?.toString(),
+          email: (email ?? '').trim(),
+        );
+        return LoginResult(token: token, email: email);
+      }
+    }
+    throw const ApiException('Phản hồi đăng nhập Google không hợp lệ.');
+  }
+
+  Future<TwoFASetupModel> enable2FA() async {
+    final data = await client.post('/Auth/enable-2fa');
+    if (data is Map<String, dynamic>) {
+      return TwoFASetupModel.fromJson(data);
+    }
+    throw const ApiException('Không thể khởi tạo mã QR xác thực 2 lớp.');
+  }
+
+  Future<String> verify2FASetup(String code) async {
+    final data = await client.post(
+      '/Auth/verify-2fa-setup',
+      body: {'code': code.trim()},
+    );
+    if (data is Map<String, dynamic>) {
+      if (data['success'] == false) {
+        throw ApiException(
+          (data['message'] ?? 'Mã xác thực 2FA không hợp lệ.').toString(),
+        );
+      }
+      return (data['message'] ?? 'Bật bảo mật 2 lớp (2FA) thành công!')
+          .toString();
+    }
+    return 'Bật bảo mật 2 lớp (2FA) thành công!';
+  }
+
+  Future<String> disable2FA(String code) async {
+    final data = await client.post(
+      '/Auth/disable-2fa',
+      body: {'code': code.trim()},
+    );
+    if (data is Map<String, dynamic>) {
+      if (data['success'] == false) {
+        throw ApiException(
+          (data['message'] ?? 'Mã xác thực 2FA không hợp lệ.').toString(),
+        );
+      }
+      return (data['message'] ?? 'Đã tắt bảo mật 2 lớp (2FA).').toString();
+    }
+    return 'Đã tắt bảo mật 2 lớp (2FA).';
+  }
+
   Future<void> logout() => client.clearSession();
 
   // ==================== FIELDS & CATEGORIES ====================

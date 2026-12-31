@@ -1,6 +1,8 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../config/api_config.dart';
 import '../services/api_client.dart';
+import '../services/google_auth_service.dart';
 import '../services/sportbook_api.dart';
 import '../theme/app_theme.dart';
 
@@ -29,6 +31,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _isRegisterMode = false;
   bool _isLoading = false;
+  bool _isGoogleLoading = false;
   String? _errorText;
 
   @override
@@ -98,6 +101,43 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _handleGoogleLogin() async {
+    setState(() {
+      _isGoogleLoading = true;
+      _errorText = null;
+    });
+
+    try {
+      final googleUser = await GoogleAuthService.signIn();
+      if (googleUser == null) {
+        return;
+      }
+
+      final res = await widget.api.googleLogin(
+        tokenId: googleUser.tokenId,
+        email: googleUser.email,
+        name: googleUser.displayName,
+        picture: googleUser.photoUrl,
+      );
+      if (!mounted) return;
+      if (res.requires2FA) {
+        await _show2FADialog(res.email ?? googleUser.email);
+      } else {
+        widget.onLoginSuccess();
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _errorText = e.message);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _errorText = 'Đăng nhập Google thất bại: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isGoogleLoading = false);
+      }
+    }
+  }
+
   Future<void> _show2FADialog(String email) async {
     final codeCtrl = TextEditingController();
     String? dialogError;
@@ -108,16 +148,29 @@ class _LoginScreenState extends State<LoginScreen> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Xác thực 2 lớp (2FA)'),
+          title: const Row(
+            children: [
+              Icon(Icons.verified_user_rounded, color: AppColors.primaryDark),
+              SizedBox(width: 8),
+              Expanded(child: Text('Xác thực 2 lớp (2FA)')),
+            ],
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Nhập mã 6 số từ ứng dụng Authenticator cho $email:'),
-              const SizedBox(height: 12),
+              Text('Nhập mã 6 số từ ứng dụng Google Authenticator cho $email:'),
+              const SizedBox(height: 14),
               TextField(
                 controller: codeCtrl,
                 keyboardType: TextInputType.number,
                 maxLength: 6,
+                textAlign: TextAlign.center,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 6,
+                ),
                 decoration: InputDecoration(
                   hintText: '123456',
                   errorText: dialogError,
@@ -134,12 +187,19 @@ class _LoginScreenState extends State<LoginScreen> {
               onPressed: submitting
                   ? null
                   : () async {
+                      final code = codeCtrl.text.trim();
+                      if (code.length != 6) {
+                        setDialogState(
+                          () => dialogError = 'Vui lòng nhập đủ 6 chữ số OTP.',
+                        );
+                        return;
+                      }
                       setDialogState(() {
                         submitting = true;
                         dialogError = null;
                       });
                       try {
-                        await widget.api.login2FA(email, codeCtrl.text.trim());
+                        await widget.api.login2FA(email, code);
                         if (!ctx.mounted) return;
                         Navigator.of(ctx).pop();
                         widget.onLoginSuccess();
@@ -520,7 +580,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: 16),
 
                     ElevatedButton(
-                      onPressed: _isLoading ? null : _handleSubmit,
+                      onPressed: (_isLoading || _isGoogleLoading)
+                          ? null
+                          : _handleSubmit,
                       style: ElevatedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 15),
                       ),
@@ -538,6 +600,85 @@ class _LoginScreenState extends State<LoginScreen> {
                               style: const TextStyle(fontSize: 16),
                             ),
                     ),
+
+                    if (!_isRegisterMode) ...[
+                      const SizedBox(height: 14),
+                      const Row(
+                        children: [
+                          Expanded(child: Divider(color: AppColors.border)),
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 12),
+                            child: Text(
+                              'HOẶC',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ),
+                          Expanded(child: Divider(color: AppColors.border)),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      OutlinedButton(
+                        onPressed: (_isLoading || _isGoogleLoading)
+                            ? null
+                            : _handleGoogleLogin,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          side: const BorderSide(color: AppColors.border),
+                          backgroundColor: AppColors.surface,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: _isGoogleLoading
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: AppColors.primaryDark,
+                                ),
+                              )
+                            : Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Container(
+                                    width: 22,
+                                    height: 22,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(11),
+                                      border: Border.all(
+                                        color: const Color(0xFF4285F4)
+                                            .withValues(alpha: 0.35),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      'G',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w900,
+                                        color: Color(0xFF4285F4),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  const Text(
+                                    'Đăng nhập bằng Google',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.secondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ],
                   ],
                 ),
               ),

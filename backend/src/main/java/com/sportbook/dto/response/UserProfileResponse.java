@@ -18,4 +18,5 @@ public class UserProfileResponse {
     private String phoneNumber;
     private String address;
     private String avatar;
+    private boolean twoFactorEnabled;
 }

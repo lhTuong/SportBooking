@@ -65,6 +65,7 @@ public class UserController {
                 .phoneNumber(user.getPhoneNumber())
                 .address(user.getAddress())
                 .avatar(user.getAvatar())
+                .twoFactorEnabled(user.isTwoFactorEnabled())
                 .build();
 
         return ResponseEntity.ok(response);

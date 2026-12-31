@@ -394,6 +394,7 @@ class UserProfileModel {
   final String? address;
   final String? dateOfBirth;
   final String? avatar;
+  final bool twoFactorEnabled;
 
   const UserProfileModel({
     required this.id,
@@ -403,6 +404,7 @@ class UserProfileModel {
     this.address,
     this.dateOfBirth,
     this.avatar,
+    this.twoFactorEnabled = false,
   });
 
   factory UserProfileModel.fromJson(Map<String, dynamic> json) {
@@ -414,6 +416,24 @@ class UserProfileModel {
       address: json['address']?.toString(),
       dateOfBirth: _parseDateIso(json['dateOfBirth']),
       avatar: json['avatar']?.toString(),
+      twoFactorEnabled: json['twoFactorEnabled'] == true,
+    );
+  }
+}
+
+class TwoFASetupModel {
+  final String qrCodeSetupImageUrl;
+  final String manualEntryKey;
+
+  const TwoFASetupModel({
+    required this.qrCodeSetupImageUrl,
+    required this.manualEntryKey,
+  });
+
+  factory TwoFASetupModel.fromJson(Map<String, dynamic> json) {
+    return TwoFASetupModel(
+      qrCodeSetupImageUrl: (json['qrCodeSetupImageUrl'] ?? '').toString(),
+      manualEntryKey: (json['manualEntryKey'] ?? '').toString(),
     );
   }
 }

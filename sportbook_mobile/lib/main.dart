@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_shell.dart';
 import 'services/api_client.dart';
+import 'services/google_auth_service.dart';
 import 'services/sportbook_api.dart';
 import 'theme/app_theme.dart';
 
@@ -34,6 +35,7 @@ class _SportBookAppState extends State<SportBookApp> {
   }
 
   Future<void> _handleLogout() async {
+    await GoogleAuthService.signOut();
     await _api.logout();
     if (!mounted) return;
     setState(() {
