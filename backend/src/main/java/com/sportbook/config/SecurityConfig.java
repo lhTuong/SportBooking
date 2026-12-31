@@ -41,6 +41,7 @@ public class SecurityConfig {
                     "/api/Auth/refresh-token",
                     "/api/Owner/register",
                     "/api/Payments/ipn",
+                    "/api/Payments/gateway/**",
                     "/bookingHub/**",
                     "/v3/api-docs/**",
                     "/swagger-ui/**",
