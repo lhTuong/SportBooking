@@ -252,10 +252,27 @@ class SportBookApi {
     return 'Không có phản hồi từ AI.';
   }
 
-  Future<String> getWeatherAdvice(String location) async {
+  Future<String> getWeatherAdvice(
+    String location, {
+    String? sportType,
+    String? dateIso,
+    String? startTime,
+    String? availableSlots,
+  }) async {
+    final params = <String, String>{
+      'location': location,
+      if (sportType != null && sportType.trim().isNotEmpty)
+        'sportType': sportType.trim(),
+      if (dateIso != null && dateIso.trim().isNotEmpty)
+        'date': dateIso.trim(),
+      if (startTime != null && startTime.trim().isNotEmpty)
+        'startTime': startTime.trim(),
+      if (availableSlots != null && availableSlots.trim().isNotEmpty)
+        'availableSlots': availableSlots.trim(),
+    };
     final data = await client.get(
       '/AI/advice',
-      queryParams: {'location': location},
+      queryParams: params,
     );
     if (data is Map<String, dynamic>) {
       return (data['advice'] ?? '').toString();

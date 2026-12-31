@@ -9,6 +9,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
@@ -71,7 +72,7 @@ public class MomoService {
         requestBody.put("partnerName", "SportBook");
         requestBody.put("storeId", "MomoTestStore");
         requestBody.put("requestId", requestId);
-        requestBody.put("amount", amountStr);
+        requestBody.put("amount", Long.parseLong(amountStr));
         requestBody.put("orderId", orderId);
         requestBody.put("orderInfo", orderInfo);
         requestBody.put("redirectUrl", returnUrl);
@@ -86,13 +87,20 @@ public class MomoService {
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);
 
         try {
-            ResponseEntity<String> response = restTemplate.exchange(endpoint, HttpMethod.POST, entity, String.class);
+            SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+            factory.setConnectTimeout(8000);
+            factory.setReadTimeout(10000);
+            RestTemplate momoRestTemplate = new RestTemplate(factory);
+
+            ResponseEntity<String> response = momoRestTemplate.exchange(endpoint, HttpMethod.POST, entity, String.class);
             JsonNode root = objectMapper.readTree(response.getBody());
-            if (root.has("payUrl")) {
+            if (root.has("payUrl") && !root.get("payUrl").asText().isBlank()) {
                 return root.get("payUrl").asText();
             }
+            log.warn("MoMo Sandbox did not return payUrl. resultCode={}, message={}",
+                    root.path("resultCode").asText(), root.path("message").asText());
         } catch (Exception e) {
-            log.error("Error creating Momo payment URL", e);
+            log.error("Error creating Momo payment URL (will fallback to local QR gateway if configured): {}", e.getMessage());
         }
         return null;
     }
