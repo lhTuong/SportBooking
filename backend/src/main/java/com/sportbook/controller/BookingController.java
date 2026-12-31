@@ -56,7 +56,7 @@ public class BookingController {
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> getMyBookings() {
         String userId = getUserId();
-        return ResponseEntity.ok(bookingRepository.findByUserIdOrderByBookingDateDesc(userId));
+        return ResponseEntity.ok(bookingRepository.findByUserIdOrderByCreatedAtDesc(userId));
     }
 
     @PostMapping

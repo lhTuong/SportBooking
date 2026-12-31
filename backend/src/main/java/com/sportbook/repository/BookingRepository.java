@@ -15,6 +15,7 @@ public interface BookingRepository extends JpaRepository<Booking, Integer> {
     List<Booking> findAllByOrderByCreatedAtDesc();
     List<Booking> findBySubCourtFieldOptionFieldOwnerIdOrderByCreatedAtDesc(String ownerId);
     List<Booking> findByUserIdOrderByBookingDateDesc(String userId);
+    List<Booking> findByUserIdOrderByCreatedAtDesc(String userId);
     boolean existsBySubCourtIdAndBookingDateAndStatusNotAndStartTimeLessThanAndEndTimeGreaterThan(
         Integer subCourtId, LocalDate bookingDate, String status, LocalTime endTime, LocalTime startTime
     );
