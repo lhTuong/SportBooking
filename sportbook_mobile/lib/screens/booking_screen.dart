@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/sport_models.dart';
@@ -37,8 +40,10 @@ class _BookingScreenState extends State<BookingScreen> {
 
   List<BookedSlotModel> _bookedSlots = [];
   bool _loadingSlots = true;
+  bool _loadingAdvice = false;
   bool _submitting = false;
   String _weatherAdvice = 'Đang tải tư vấn thời tiết...';
+  Timer? _adviceDebounce;
 
   late final List<DateTime> _dates = List.generate(
     7,
@@ -49,6 +54,12 @@ class _BookingScreenState extends State<BookingScreen> {
   void initState() {
     super.initState();
     _loadSlotsAndAdvice();
+  }
+
+  @override
+  void dispose() {
+    _adviceDebounce?.cancel();
+    super.dispose();
   }
 
   String _weekdayLabel(DateTime date) {
@@ -74,39 +85,190 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   Future<void> _loadSlotsAndAdvice() async {
+    _adviceDebounce?.cancel();
     setState(() {
       _loadingSlots = true;
+      _loadingAdvice = true;
       _selectedSlotIndices.clear();
     });
 
     final dateIso = _formatDateIso(_dates[_selectedDateIndex]);
     try {
-      final results = await Future.wait([
-        widget.api.getAvailableSlots(
-          fieldId: widget.field.id,
-          dateIso: dateIso,
-        ),
-        widget.api.getWeatherAdvice(widget.field.address).catchError((_) => ''),
-      ]);
+      final slots = await widget.api.getAvailableSlots(
+        fieldId: widget.field.id,
+        dateIso: dateIso,
+      );
       if (!mounted) return;
-      final slots = results[0] as List<BookedSlotModel>;
-      final advice = results[1] as String;
       setState(() {
         _bookedSlots = slots;
-        _weatherAdvice = advice.isNotEmpty
-            ? advice
-            : 'Thời tiết phù hợp để chơi thể thao. Hãy chọn khung giờ trống bên dưới.';
         _loadingSlots = false;
       });
+
+      final availableSlotObjects = TimeSlotOption.standardSlots
+          .where((s) => !_isSlotBooked(s) && !_isSlotInPast(s))
+          .toList();
+      final availableLabels =
+          availableSlotObjects.map((s) => s.label).join(', ');
+      final defaultStartTime = availableSlotObjects.isNotEmpty
+          ? '${availableSlotObjects.first.startTime}:00'
+          : '18:00:00';
+
+      await _fetchWeatherAdvice(
+        dateIso: dateIso,
+        startTime: defaultStartTime,
+        availableSlots: availableLabels,
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loadingSlots = false;
+        _loadingAdvice = false;
         _weatherAdvice = 'Không thể tải lịch trống lúc này. Vui lòng thử lại.';
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(e.toString())),
       );
+    }
+  }
+
+  void _scheduleAdviceRefresh() {
+    _adviceDebounce?.cancel();
+    _adviceDebounce = Timer(const Duration(milliseconds: 600), () {
+      if (!mounted) return;
+      final dateIso = _formatDateIso(_dates[_selectedDateIndex]);
+      final availableSlotObjects = TimeSlotOption.standardSlots
+          .where((s) => !_isSlotBooked(s) && !_isSlotInPast(s))
+          .toList();
+      final availableLabels =
+          availableSlotObjects.map((s) => s.label).join(', ');
+
+      String startTime;
+      if (_selectedSlotIndices.isNotEmpty) {
+        final sorted = _selectedSlotIndices.toList()..sort();
+        startTime =
+            '${TimeSlotOption.standardSlots[sorted.first].startTime}:00';
+      } else if (availableSlotObjects.isNotEmpty) {
+        startTime = '${availableSlotObjects.first.startTime}:00';
+      } else {
+        startTime = '18:00:00';
+      }
+
+      _fetchWeatherAdvice(
+        dateIso: dateIso,
+        startTime: startTime,
+        availableSlots: availableLabels,
+      );
+    });
+  }
+
+  Future<void> _fetchWeatherAdvice({
+    required String dateIso,
+    required String startTime,
+    required String availableSlots,
+  }) async {
+    if (mounted) {
+      setState(() => _loadingAdvice = true);
+    }
+
+    String advice = '';
+    try {
+      advice = await widget.api.getWeatherAdvice(
+        widget.field.address,
+        sportType: widget.option.displayName,
+        dateIso: dateIso,
+        startTime: startTime,
+        availableSlots: availableSlots,
+      );
+    } catch (_) {
+      advice = '';
+    }
+
+    // Fallback to Open-Meteo real weather if Backend /api/AI/advice is unavailable
+    if (advice.trim().isEmpty) {
+      advice = await _fetchOpenMeteoFallbackAdvice(
+        dateIso: dateIso,
+        startTime: startTime,
+      );
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _loadingAdvice = false;
+      _weatherAdvice = advice.trim().isNotEmpty
+          ? advice.trim()
+          : 'Thời tiết phù hợp để chơi thể thao. Hãy chọn khung giờ trống bên dưới.';
+    });
+  }
+
+  Future<String> _fetchOpenMeteoFallbackAdvice({
+    required String dateIso,
+    required String startTime,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        'https://api.open-meteo.com/v1/forecast'
+        '?latitude=10.8231&longitude=106.6297'
+        '&hourly=temperature_2m,precipitation_probability,relative_humidity_2m,wind_speed_10m'
+        '&timezone=Asia%2FBangkok&forecast_days=14',
+      );
+      final response = await http.get(uri).timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return '';
+
+      final root = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      final hourly = root['hourly'] as Map<String, dynamic>?;
+      if (hourly == null) return '';
+
+      final times = (hourly['time'] as List<dynamic>? ?? const []);
+      final temps = (hourly['temperature_2m'] as List<dynamic>? ?? const []);
+      final rains =
+          (hourly['precipitation_probability'] as List<dynamic>? ?? const []);
+      final humidities =
+          (hourly['relative_humidity_2m'] as List<dynamic>? ?? const []);
+      final winds = (hourly['wind_speed_10m'] as List<dynamic>? ?? const []);
+
+      final hhmm = startTime.length >= 5 ? startTime.substring(0, 5) : startTime;
+      final targetKey = '${dateIso}T$hhmm';
+
+      int matchedIdx = -1;
+      final goodHours = <String>[];
+      for (int i = 0; i < times.length; i++) {
+        final t = times[i].toString();
+        if (t == targetKey) matchedIdx = i;
+        if (t.startsWith(dateIso) && i < temps.length && i < rains.length) {
+          final temp = (temps[i] as num).toDouble();
+          final rain = (rains[i] as num).toDouble();
+          final hourStr = t.length >= 16 ? t.substring(11, 16) : '';
+          final hourInt = int.tryParse(hourStr.split(':').first) ?? -1;
+          if (hourInt >= 6 && hourInt <= 21 && temp <= 32 && rain <= 40) {
+            goodHours.add(hourStr);
+          }
+        }
+      }
+
+      if (matchedIdx < 0) return '';
+      final temp = (temps[matchedIdx] as num).toDouble();
+      final rain = (rains[matchedIdx] as num).toDouble();
+      final humidity =
+          matchedIdx < humidities.length ? (humidities[matchedIdx] as num).toDouble() : 0.0;
+      final wind =
+          matchedIdx < winds.length ? (winds[matchedIdx] as num).toDouble() : 0.0;
+
+      final sport = widget.option.displayName;
+      final evaluation = rain >= 60
+          ? 'Khả năng mưa cao, nên cân nhắc sân có mái che hoặc đổi khung giờ khác.'
+          : (temp > 33
+              ? 'Trời khá nóng, nhớ bổ sung nước hoặc ưu tiên chơi chiều tối mát hơn.'
+              : 'Thời tiết thuận lợi để chơi $sport!');
+      final suggest = goodHours.isNotEmpty
+          ? ' Giờ đẹp trong ngày: ${goodHours.take(4).join(', ')}.'
+          : '';
+
+      return 'Dự báo lúc $hhmm (${_formatDateDisplay(_dates[_selectedDateIndex])}): '
+          '${temp.toStringAsFixed(1)}°C, mưa ${rain.toStringAsFixed(0)}%, '
+          'ẩm ${humidity.toStringAsFixed(0)}%, gió ${wind.toStringAsFixed(1)} km/h. '
+          '$evaluation$suggest';
+    } catch (_) {
+      return '';
     }
   }
 
@@ -226,8 +388,18 @@ class _BookingScreenState extends State<BookingScreen> {
       }
 
       String? momoUrl;
+      String? momoError;
       if (_paymentMethod == 'MoMo' && lastCreated != null) {
-        momoUrl = await widget.api.createMomoPaymentUrl(lastCreated.id);
+        try {
+          momoUrl = await widget.api.createMomoPaymentUrl(lastCreated.id);
+          if (momoUrl == null || momoUrl.isEmpty) {
+            momoError = 'Không nhận được đường dẫn thanh toán MoMo từ máy chủ.';
+          }
+        } on ApiException catch (e) {
+          momoError = e.message;
+        } catch (_) {
+          momoError = 'Không thể kết nối cổng thanh toán MoMo lúc này.';
+        }
       }
 
       if (!mounted) return;
@@ -262,6 +434,13 @@ class _BookingScreenState extends State<BookingScreen> {
               Text(
                 'Thanh toán: ${_paymentMethod == 'MoMo' ? 'Ví MoMo' : 'Tiền mặt tại sân'}',
               ),
+              if (momoError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Lưu ý MoMo: $momoError',
+                  style: const TextStyle(fontSize: 12.5, color: AppColors.error),
+                ),
+              ],
               const Divider(height: 20),
               Text(
                 'Tổng tiền: ${formatCurrency(lastCreated?.totalPrice ?? _estimatedPrice)}',
@@ -278,8 +457,42 @@ class _BookingScreenState extends State<BookingScreen> {
               OutlinedButton(
                 onPressed: () async {
                   final uri = Uri.tryParse(momoUrl!);
-                  if (uri != null) {
-                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  if (uri == null) {
+                    if (ctx.mounted) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        const SnackBar(
+                          content: Text('Đường dẫn thanh toán MoMo không hợp lệ.'),
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                  try {
+                    var opened = await launchUrl(
+                      uri,
+                      mode: LaunchMode.externalApplication,
+                    );
+                    if (!opened) {
+                      opened = await launchUrl(
+                        uri,
+                        mode: LaunchMode.platformDefault,
+                      );
+                    }
+                    if (!opened && ctx.mounted) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        const SnackBar(
+                          content: Text('Không thể mở trình duyệt thanh toán MoMo.'),
+                        ),
+                      );
+                    }
+                  } catch (_) {
+                    if (ctx.mounted) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        const SnackBar(
+                          content: Text('Không thể mở trình duyệt thanh toán MoMo.'),
+                        ),
+                      );
+                    }
                   }
                 },
                 child: const Text('Mở cổng MoMo'),
@@ -467,10 +680,13 @@ class _BookingScreenState extends State<BookingScreen> {
                   return ChoiceChip(
                     showCheckmark: false,
                     selected: isSelected,
-                    onSelected: (_) => setState(() {
-                      _selectedSubCourtIndex = index;
-                      _selectedSlotIndices.clear();
-                    }),
+                    onSelected: (_) {
+                      setState(() {
+                        _selectedSubCourtIndex = index;
+                        _selectedSlotIndices.clear();
+                      });
+                      _scheduleAdviceRefresh();
+                    },
                     label: Text(
                       sc.isActive ? sc.name : '${sc.name} (Bảo trì)',
                     ),
@@ -517,11 +733,21 @@ class _BookingScreenState extends State<BookingScreen> {
                           ),
                         ),
                         const SizedBox(height: 3),
-                        Text(
-                          _weatherAdvice,
-                          style: const TextStyle(
-                              fontSize: 12.5, color: AppColors.text),
-                        ),
+                        if (_loadingAdvice)
+                          const Text(
+                            'Đang phân tích thời tiết...',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontStyle: FontStyle.italic,
+                              color: AppColors.textMuted,
+                            ),
+                          )
+                        else
+                          Text(
+                            _weatherAdvice,
+                            style: const TextStyle(
+                                fontSize: 12.5, color: AppColors.text),
+                          ),
                       ],
                     ),
                   ),
@@ -609,6 +835,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                 _selectedSlotIndices.add(index);
                               }
                             });
+                            _scheduleAdviceRefresh();
                           },
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 140),
