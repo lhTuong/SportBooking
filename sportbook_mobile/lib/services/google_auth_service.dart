@@ -61,11 +61,41 @@ class GoogleAuthService {
         photoUrl: account.photoUrl,
       );
     } on GoogleSignInException catch (e) {
-      if (e.code == GoogleSignInExceptionCode.canceled) {
+      debugPrint(
+        'GoogleSignInException: code=${e.code.name}, '
+        'description=${e.description}, details=${e.details}',
+      );
+
+      final desc = (e.description ?? '').trim();
+      final lowerDesc = desc.toLowerCase();
+      final isConfigOrReauthError = lowerDesc.contains('28444') ||
+          lowerDesc.contains('[16]') ||
+          lowerDesc.contains('reauth') ||
+          lowerDesc.contains('developer') ||
+          lowerDesc.contains('authorized') ||
+          lowerDesc.contains('config') ||
+          lowerDesc.contains('sha') ||
+          lowerDesc.contains('credential') ||
+          lowerDesc.contains('token');
+      final isExplicitUserCancel = desc.isEmpty ||
+          ((lowerDesc.contains('cancel') || lowerDesc.contains('dismiss')) &&
+              !isConfigOrReauthError);
+
+      if (e.code == GoogleSignInExceptionCode.canceled && isExplicitUserCancel) {
         return null;
       }
+
+      if (isConfigOrReauthError) {
+        throw ApiException(
+          'Google OAuth trên Android chưa được cấp quyền ($desc). '
+          'Cần thêm Android OAuth Client ID cho package "com.sportbook.sportbook_mobile" '
+          'cùng mã SHA-1 debug của máy vào Google Cloud Console.',
+        );
+      }
+
       throw ApiException(
-        'Đăng nhập Google thất bại (${e.code.name}): ${e.description ?? "Kiểm tra tài khoản Google trên máy ảo và cấu hình SHA-1 OAuth."}',
+        'Đăng nhập Google thất bại (${e.code.name})${desc.isNotEmpty ? ": $desc" : ""}. '
+        'Hãy kiểm tra tài khoản Google trên máy ảo và cấu hình SHA-1 OAuth.',
       );
     }
   }

@@ -21,6 +21,7 @@ import dev.samstevens.totp.time.SystemTimeProvider;
 import dev.samstevens.totp.time.TimeProvider;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -34,6 +35,7 @@ import static dev.samstevens.totp.util.Utils.getDataUriForImage;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class AuthService {
 
     private final UserRepository userRepository;
@@ -212,7 +214,8 @@ public class AuthService {
                     User newUser = User.builder()
                         .id(UUID.randomUUID().toString())
                         .email(email)
-                        .fullName(name)
+                        .username(email)
+                        .fullName(name != null && !name.isBlank() ? name : email)
                         .roles(Set.of(Role.USER))
                         .twoFactorEnabled(false)
                         .avatar(picture)
@@ -237,6 +240,7 @@ public class AuthService {
                 throw new RuntimeException("Invalid ID token.");
             }
         } catch (Exception e) {
+            log.error("Google login failed: {}", e.getMessage(), e);
             throw new RuntimeException("Google login failed: " + e.getMessage(), e);
         }
     }
